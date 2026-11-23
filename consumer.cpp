@@ -19,8 +19,21 @@ using namespace std;
 
 constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
 constexpr const int COMMODITIES_COUNT = 11;
-constexpr const char *upArrow = "\u2191"; // unicode for up arrow
+constexpr const char *upArrow = "\u2191";   // unicode for up arrow
 constexpr const char *downArrow = "\u2193"; // unicode for down arrow
+
+constexpr const char *commodityNames[COMMODITIES_COUNT] = {
+    "ALUMINIUM",
+    "COPPER",
+    "COTTON",
+    "CRUDEOIL",
+    "GOLD",
+    "LEAD",
+    "MENTHAOIL",
+    "NATURALGAS",
+    "NICKEL",
+    "SILVER",
+    "ZINC"};
 
 enum Commodity
 {
@@ -39,47 +52,62 @@ enum Commodity
 
 struct History
 {
-    double prices[4];
+    double prices[4] = {0.0, 0.0, 0.0, 0.0};
     int fistInIndex = 0;
-    bool firstFill = false;
+    int count = 0;
 };
 
-History pricesHistory[COMMODITIES_COUNT]; // save 4 prices for each commodity
-
-double getAverageThenUpdatePrice(History commodityHistory, double currentPrice)
+struct CommodityState
 {
-    double averagePrice = (commodityHistory.prices[0] + commodityHistory.prices[1] + commodityHistory.prices[2] + commodityHistory.prices[3] + currentPrice) / 5;
+    double currentPrice = 0.0;
+    double avgPrice = 0.0;
+    double prevPrice = 0.0;
+    double prevAvgPrice = 0.0;
+    bool hasReading = false;
+    History history;
+};
 
-    if (!commodityHistory.firstFill)
+CommodityState commodityStates[COMMODITIES_COUNT];
+
+double getAverageThenUpdatePrice(History &commodityHistory, double currentPrice)
+{
+    double sum = currentPrice;
+    for (int i = 0; i < commodityHistory.count; ++i)
     {
-        commodityHistory.prices[commodityHistory.fistInIndex] = currentPrice;
-        commodityHistory.fistInIndex = (commodityHistory.fistInIndex + 1) % 4;
-        if (commodityHistory.fistInIndex == 0)
-        {
-            commodityHistory.firstFill = true;
-        } // first index is correctly pointing to the first entery
+        sum += commodityHistory.prices[i];
     }
-    else
+    double averagePrice = sum / (commodityHistory.count + 1);
+
+    commodityHistory.prices[commodityHistory.fistInIndex] = currentPrice;
+    commodityHistory.fistInIndex = (commodityHistory.fistInIndex + 1) % 4; // like a queue
+
+    if (commodityHistory.count < 4)
     {
-        commodityHistory.prices[commodityHistory.fistInIndex] = currentPrice;
-        commodityHistory.fistInIndex = (commodityHistory.fistInIndex + 1) % 4;
+        commodityHistory.count++;
     }
 
     return averagePrice;
 }
 
-constexpr const char *commodityNames[COMMODITIES_COUNT] = {
-    "ALUMINIUM",
-    "COPPER",
-    "COTTON",
-    "CRUDEOIL",
-    "GOLD",
-    "LEAD",
-    "MENTHAOIL",
-    "NATURALGAS",
-    "NICKEL",
-    "SILVER",
-    "ZINC"};
+void updateCommodityPrice(int commodityIndex, double newPrice)
+{
+    CommodityState &state = commodityStates[commodityIndex];
+
+    if (state.hasReading)
+    {
+        state.prevPrice = state.currentPrice;
+        state.prevAvgPrice = state.avgPrice;
+    }
+    else
+    {
+        state.prevPrice = newPrice;
+        state.prevAvgPrice = newPrice;
+    }
+
+    state.currentPrice = newPrice;
+    state.avgPrice = getAverageThenUpdatePrice(commodityStates[commodityIndex].history, newPrice);
+    state.hasReading = true;
+}
 
 double getCurrentPrice(Commodity commodity)
 {
@@ -96,56 +124,76 @@ static void print_chars(char ch, int count)
 {
     for (int i = 0; i < count; ++i)
     {
-        std::putchar(ch);
+        putchar(ch);
     }
 }
 
-void printTableFormat(int maxPriceLength, int maxAvgPriceLength)
+void printPrice(double val, double prevVal, bool hasPrev)
+{
+    printf("%.2f", val);
+    if (hasPrev && val > prevVal)
+    {
+        printf(" %s", upArrow);
+    }
+    else if (hasPrev && val < prevVal)
+    {
+        printf(" %s", downArrow);
+    }
+}
+
+void printTable()
 {
     const char *commHeader = "Commodity";
     const char *priceHeader = "Price";
     const char *avgHeader = "AvgPrice";
 
-    int commInner = MAX_COMMODITY_NAME_LENGTH + 2;                               // +2 for padding
-    int priceInner = max_int(maxPriceLength, (int)std::strlen(priceHeader)) + 4; // +4 for padding
-    int avgInner = max_int(maxAvgPriceLength, (int)std::strlen(avgHeader)) + 4;  // +4 for padding
+    int maxPriceLength = 0;
+    int maxAvgPriceLength = 0;
+    for (int i = 0; i < COMMODITIES_COUNT; i++)
+    {
+        int priceDecimalCharachters = (int)commodityStates[i].currentPrice % 10;
+        int avgDecimalCharachters = (int)commodityStates[i].avgPrice % 10;
+        int priceLength = priceDecimalCharachters + 3; // +3 for the decimal point and two decimal places
+        int avgLength = avgDecimalCharachters + 3;     // +3 for the decimal point and two decimal places
+        maxPriceLength = max_int(maxPriceLength, priceLength);
+        maxAvgPriceLength = max_int(maxAvgPriceLength, avgLength);
+    }
+
+    int commInner = MAX_COMMODITY_NAME_LENGTH + 2;                          // +2 for padding
+    int priceInner = max_int(maxPriceLength, (int)strlen(priceHeader)) + 4; // +4 for padding
+    int avgInner = max_int(maxAvgPriceLength, (int)strlen(avgHeader)) + 4;  // +4 for padding
 
     int borderWidth = commInner + 1 + priceInner + 1 + avgInner; // counted them
 
     // border line
-    std::putchar('+');
+    putchar('+');
     print_chars('-', borderWidth);
-    std::printf("+\n");
+    printf("+\n");
 
     // headers
-    std::printf("| %-*s |  %-*s  |  %-*s  |\n",
-                commInner - 2, commHeader,
-                priceInner - 4, priceHeader,
-                avgInner - 4, avgHeader);
+    printf("| %-*s |  %-*s  |  %-*s  |\n",
+           commInner - 2, commHeader,
+           priceInner - 4, priceHeader,
+           avgInner - 4, avgHeader);
 
     // border line
-    std::putchar('+');
+    putchar('+');
     print_chars('-', borderWidth);
-    std::printf("+\n");
+    printf("+\n");
 
-    // rows with placeholder 0.00 values
+    // rows with placeholder 0.00 values if no readings yet
     for (int i = 0; i < COMMODITIES_COUNT; i++)
     {
-        std::printf("| %-*s |  %-*s |  %-*s |\n",
-                    commInner - 2, commodityNames[i],
-                    priceInner - 3, "0.00",
-                    avgInner - 3, "0.00");
+        printf("| %-*s |  %-*.*f |  %-*.*f |\n",
+               commInner - 2, commodityNames[i],
+               priceInner - 3, 2, commodityStates[i].currentPrice,
+               avgInner - 3, 2, commodityStates[i].avgPrice);
     }
 
     // border line
-    std::putchar('+');
+    putchar('+');
     print_chars('-', borderWidth);
-    std::printf("+\n");
-}
-
-void updateCommodityPrice(int commodityIndex, double newPrice)
-{
-
+    printf("+\n");
 }
 
 int main(int argc, char *argv[])
@@ -160,7 +208,7 @@ int main(int argc, char *argv[])
     // int bufferSize = stoi(argv[1]);
 
     // Print the table header with placeholder values
-    printTableFormat(3, 3); // Assuming max price length is 5 and max avg price length is 8 for formatting
+    printTable();
 
     // Main loop to read prices and update the table would go here
     // For now, we just print the header and exit
