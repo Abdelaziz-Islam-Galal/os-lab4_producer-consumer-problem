@@ -27,3 +27,94 @@ Let the producer log what he does by writing to stderr. For instance, a producer
 ```
 */
 
+#include <cstdio>
+#include <string>
+#include <time.h>
+#include <stdexcept>
+#include <iostream>
+#include <chrono>
+#include <random>
+
+using namespace std;
+
+// struct timespec
+// {
+//     time_t tv_sec; /* seconds */
+//     long tv_nsec;  /* nanoseconds */
+// };
+
+constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
+constexpr const int MAX_PRODUCERS_COUNT = 20;
+
+struct Commodity
+{
+    const char name[MAX_COMMODITY_NAME_LENGTH + 1]; // +1 for null terminator
+    double value;
+};
+
+constexpr const char *priceLogFormat = "%s: generating a new value %.2f\n";
+constexpr const char *mutexLogFormat = "%s: trying to get mutex on shared buffer\n";
+constexpr const char *bufferLogFormat = "%s: placing %.2f on shared buffer\n";
+constexpr const char *sleepLogFormat = "%s: sleeping for %d ms\n";
+
+timespec ts;
+tm tm_info;
+void printTime()
+{
+    if (clock_gettime(CLOCK_REALTIME, &ts) == -1)
+    {
+        throw runtime_error("clock_gettime failed");
+    }
+
+    localtime_r(&ts.tv_sec, &tm_info);
+
+    int year = tm_info.tm_year + 1900; // tm_year is years since 1900
+    int month = tm_info.tm_mon + 1;    // tm_mon is from 0 to 11
+    int day = tm_info.tm_mday;
+    int hour = tm_info.tm_hour;
+    int minute = tm_info.tm_min;
+    int second = tm_info.tm_sec;
+    int millis = (int)(ts.tv_nsec / 1000000L); // nanoseconds to milliseconds
+
+    printf("[%02d/%02d/%04d %02d:%02d:%02d.%03d] ", month, day, year, hour, minute, second, millis);
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc != 6)
+    {
+        printf("wrong number of arguments\n");
+        printf("Usage: %s <name> <mean> <standardDeviation> <sleepInterval> <bufferSize>\n", argv[0]);
+        return 1;
+    }
+
+    const char *name = argv[1];
+    double mean = stod(argv[2]);
+    double standardDeviation = stod(argv[3]);
+    int sleepInterval = stoi(argv[4]);
+    int bufferSize = stoi(argv[5]);
+
+    normal_distribution<double> valueGenerator(mean, standardDeviation);
+    default_random_engine generator(chrono::system_clock::now().time_since_epoch().count()); // from example in the docs
+
+    time_t t = time(nullptr);
+    while (time(nullptr) - t < sleepInterval) // Run for the specified sleep interval
+    {
+        double value = valueGenerator(generator);
+        printTime();
+        printf(priceLogFormat, name, value);
+
+        // .......
+        printTime();
+        printf(mutexLogFormat, name);
+
+        // .......
+        printTime();
+        printf(bufferLogFormat, name, value);
+
+        printTime();
+        printf(sleepLogFormat, name, sleepInterval);
+    }
+
+    return 0;
+}
