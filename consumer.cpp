@@ -19,8 +19,8 @@ using namespace std;
 
 constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
 constexpr const int COMMODITIES_COUNT = 11;
-constexpr const char *upArrow = "\u2191";   // unicode for up arrow
-constexpr const char *downArrow = "\u2193"; // unicode for down arrow
+constexpr const char upArrow = '\u2191';   // unicode for up arrow
+constexpr const char downArrow = '\u2193'; // unicode for down arrow
 
 constexpr const char *commodityNames[COMMODITIES_COUNT] = {
     "ALUMINIUM",
@@ -109,12 +109,6 @@ void updateCommodityPrice(int commodityIndex, double newPrice)
     state.hasReading = true;
 }
 
-double getCurrentPrice(Commodity commodity)
-{
-    // pass, yet to be implemented
-    return 0.0;
-}
-
 static int max_int(int a, int b)
 {
     return (a > b) ? a : b;
@@ -128,16 +122,19 @@ static void print_chars(char ch, int count)
     }
 }
 
-void printPrice(double val, double prevVal, bool hasPrev)
+char getPriceDirection(double currentPrice, double previousPrice)
 {
-    printf("%.2f", val);
-    if (hasPrev && val > prevVal)
+    if (currentPrice > previousPrice)
     {
-        printf(" %s", upArrow);
+        return upArrow;
     }
-    else if (hasPrev && val < prevVal)
+    else if (currentPrice < previousPrice)
     {
-        printf(" %s", downArrow);
+        return downArrow;
+    }
+    else
+    {
+        return ' '; // No change
     }
 }
 
@@ -184,10 +181,10 @@ void printTable()
     // rows with placeholder 0.00 values if no readings yet
     for (int i = 0; i < COMMODITIES_COUNT; i++)
     {
-        printf("| %-*s |  %-*.*f |  %-*.*f |\n",
+        printf("| %-*s |  %-*.*f%c|  %-*.*f%c|\n",
                commInner - 2, commodityNames[i],
-               priceInner - 3, 2, commodityStates[i].currentPrice,
-               avgInner - 3, 2, commodityStates[i].avgPrice);
+               priceInner - 3, 2, commodityStates[i].currentPrice, getPriceDirection(commodityStates[i].currentPrice, commodityStates[i].prevPrice),
+               avgInner - 3, 2, commodityStates[i].avgPrice, getPriceDirection(commodityStates[i].avgPrice, commodityStates[i].prevAvgPrice));
     }
 
     // border line
