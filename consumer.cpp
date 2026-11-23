@@ -19,8 +19,8 @@ using namespace std;
 
 constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
 constexpr const int COMMODITIES_COUNT = 11;
-constexpr const char upArrow = '\u2191';   // unicode for up arrow
-constexpr const char downArrow = '\u2193'; // unicode for down arrow
+constexpr const char* upArrow = "\u2191";   // unicode for up arrow
+constexpr const char* downArrow = "\u2193"; // unicode for down arrow
 constexpr const char* greenColour = "\033[32m"; // ANSI escape code for green
 constexpr const char* redColour = "\033[31m"; // ANSI escape code for red
 constexpr const char* resetColour = "\033[0m"; // ANSI escape code for reset
@@ -127,9 +127,9 @@ static void print_chars(char ch, int count)
 
 void printPriceRow(int i, int commInner, int priceInner, int avgInner)
 {
-    char priceArrow;
+    const char* priceArrow;
     const char* priceColour;
-    char avgPriceArrow;
+    const char* avgPriceArrow;
     const char* avgPriceColour;
 
     if (commodityStates[i].hasReading && commodityStates[i].currentPrice > commodityStates[i].prevPrice)
@@ -144,7 +144,7 @@ void printPriceRow(int i, int commInner, int priceInner, int avgInner)
     }
     else
     {
-        priceArrow = ' ';
+        priceArrow = " ";
         priceColour = resetColour;
     }
 
@@ -160,11 +160,11 @@ void printPriceRow(int i, int commInner, int priceInner, int avgInner)
     }
     else
     {
-        avgPriceArrow = ' ';
+        avgPriceArrow = " ";
         avgPriceColour = resetColour;
     }
 
-    printf("%s| %-*s |  %s%-*.*f%c%s|  %s%-*.*f%c%s|\n",
+    printf("%s| %-*s |  %s%-*.*f%s%s|  %s%-*.*f%s%s|\n",
            resetColour, commInner - 2, commodityNames[i],
            priceColour, priceInner - 3, 2, commodityStates[i].currentPrice, priceArrow, resetColour,
            avgPriceColour, avgInner - 3, 2, commodityStates[i].avgPrice, avgPriceArrow, resetColour);
