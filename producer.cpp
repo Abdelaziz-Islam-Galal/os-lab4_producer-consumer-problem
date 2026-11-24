@@ -28,13 +28,17 @@ Let the producer log what he does by writing to stderr. For instance, a producer
 */
 
 #include <cstdio>
+#include <cstring>
+#include <cerrno>
 #include <string>
 #include <time.h>
 #include <stdexcept>
-#include <iostream>
 #include <chrono>
 #include <random>
 #include <unistd.h>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <semaphore.h>
 
 using namespace std;
 
@@ -46,11 +50,21 @@ using namespace std;
 
 constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
 constexpr const int MAX_PRODUCERS_COUNT = 20;
+constexpr const char *SHM_NAME = "/LAB4_SHM";
+constexpr const char *SEM_MUTEX_NAME = "/LAB4_MUTEX"; // protects the buffer + indices
+constexpr const char *SEM_EMPTY_NAME = "/LAB4_EMPTY"; // counts free slots (initial = N)
+constexpr const char *SEM_FULL_NAME = "/LAB4_FULL";   // counts filled slots (initial = 0)
 
 struct Commodity
 {
-    const char name[MAX_COMMODITY_NAME_LENGTH + 1]; // +1 for null terminator
+    char name[MAX_COMMODITY_NAME_LENGTH + 1]; // +1 for null terminator
     double value;
+};
+struct SharedMemory
+{
+    int in_index = 0;
+    int out_index = 0;
+    int N;
 };
 
 constexpr const char *priceLogFormat = "%s: generating a new value %.2f\n";
@@ -80,20 +94,61 @@ void printTime()
     printf("[%02d/%02d/%04d %02d:%02d:%02d.%03d] ", month, day, year, hour, minute, second, millis);
 }
 
-int main()
+int main(int argc, char *argv[])
 {
-    // if (argc != 6)
-    // {
-    //     printf("wrong number of arguments\n");
-    //     printf("Usage: %s <name> <mean> <standardDeviation> <sleepInterval> <bufferSize>\n", argv[0]);
-    //     return 1;
-    // }
+    if (argc != 6)
+    {
+        printf("wrong number of arguments\n");
+        printf("Usage: %s <name> <mean> <standardDeviation> <sleepInterval> <bufferSize>\n", argv[0]);
+        return 1;
+    }
 
-    const char *name = "tester";
-    double mean = 1.0;
-    double standardDeviation = 2.0;
-    int sleepInterval = 1;
-    // int bufferSize = stoi(argv[5]);
+    const char *name = argv[1];
+    double mean = stod(argv[2]);
+    double standardDeviation = stod(argv[3]);
+    int sleepInterval = stoi(argv[4]);
+    int bufferSize = stoi(argv[5]);
+
+    // const char *name = "ALUMINIUM";
+    // double mean = 50.0;
+    // double standardDeviation = 2.0;
+    // int sleepInterval = 1;
+    // int bufferSize = 40;
+
+    // SAME AS CONSUMER --------------------------------------------------
+    int shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0666); // read & write
+    size_t sharedMemorySize = sizeof(SharedMemory) + sizeof(Commodity) * bufferSize;
+    if (shm_fd == -1)
+    {
+        perror("shm_open");
+        return 1;
+    }
+    if (ftruncate(shm_fd, sharedMemorySize) == -1)
+    {
+        perror("ftruncate");
+        return 1;
+    }
+    void *mem = mmap(nullptr, sharedMemorySize, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    if (mem == MAP_FAILED)
+    {
+        perror("mmap");
+        return 1;
+    }
+    close(shm_fd);
+
+    SharedMemory *shared = (SharedMemory *)mem;
+    shared->N = bufferSize;
+    Commodity *buffer = (Commodity *)(shared + 1);
+
+    sem_t *mutex = sem_open(SEM_MUTEX_NAME, O_CREAT, 0666, 1);
+    sem_t *emptySlots = sem_open(SEM_EMPTY_NAME, O_CREAT, 0666, (unsigned int)bufferSize);
+    sem_t *fullSlots = sem_open(SEM_FULL_NAME, O_CREAT, 0666, 0);
+    if (mutex == SEM_FAILED || emptySlots == SEM_FAILED || fullSlots == SEM_FAILED)
+    {
+        perror("sem_open");
+        return 1;
+    }
+    //----------------------------------------------------------------------------
 
     normal_distribution<double> valueGenerator(mean, standardDeviation);
     default_random_engine generator(chrono::system_clock::now().time_since_epoch().count()); // from example in the docs
@@ -104,13 +159,27 @@ int main()
         printTime();
         printf(priceLogFormat, name, value);
 
-        // .......
-        printTime();
-        printf(mutexLogFormat, name);
+        // wait for a free slot first, so we never hold the mutex while blocked on a full buffer
+        sem_wait(emptySlots);
 
-        // .......
+        printTime();
+        fprintf(stderr, mutexLogFormat, name);
+
+        sem_wait(mutex);
+
+        // ---- critical section ----
+        Commodity &slot = buffer[shared->in_index];
+        strncpy(slot.name, name, MAX_COMMODITY_NAME_LENGTH);
+        slot.name[MAX_COMMODITY_NAME_LENGTH] = '\0';
+        slot.value = value;
+        shared->in_index = (shared->in_index + 1) % shared->N;
+        // ---------------------------
+
         printTime();
         printf(bufferLogFormat, name, value);
+
+        sem_post(mutex);
+        sem_post(fullSlots);
 
         printTime();
         printf(sleepLogFormat, name, sleepInterval);

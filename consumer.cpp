@@ -12,12 +12,39 @@ order. While running the consumer, you will specify the following command line a
 */
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cerrno>
+#include <csignal>
 #include <string>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <semaphore.h>
 
 using namespace std;
 
+// SAME AS PRODUCER --------------------------------------------------
 constexpr const int MAX_COMMODITY_NAME_LENGTH = 10;
+constexpr const int MAX_PRODUCERS_COUNT = 20;
+constexpr const char *SHM_NAME = "/LAB4_SHM";
+constexpr const char *SEM_MUTEX_NAME = "/LAB4_MUTEX"; // protects the buffer + indices
+constexpr const char *SEM_EMPTY_NAME = "/LAB4_EMPTY"; // counts free slots (initial = N)
+constexpr const char *SEM_FULL_NAME = "/LAB4_FULL";   // counts filled slots (initial = 0)
+
+struct Commodity
+{
+    char name[MAX_COMMODITY_NAME_LENGTH + 1]; // +1 for null terminator
+    double value;
+};
+struct SharedMemory
+{
+    int in_index = 0;
+    int out_index = 0;
+    int N;
+};
+// ----------------------------------------------------------------------------
+
 constexpr const int COMMODITIES_COUNT = 11;
 constexpr const char *upArrow = "\u2191";       // unicode for up arrow
 constexpr const char *downArrow = "\u2193";     // unicode for down arrow
@@ -38,21 +65,6 @@ constexpr const char *commodityNames[COMMODITIES_COUNT] = {
     "NICKEL",
     "SILVER",
     "ZINC"};
-
-enum Commodity
-{
-    ALUMINIUM = 0,
-    COPPER = 1,
-    COTTON = 2,
-    CRUDEOIL = 3,
-    GOLD = 4,
-    LEAD = 5,
-    MENTHAOIL = 6,
-    NATURALGAS = 7,
-    NICKEL = 8,
-    SILVER = 9,
-    ZINC = 10,
-};
 
 struct History
 {
@@ -104,8 +116,8 @@ void updateCommodityPrice(int commodityIndex, double newPrice)
     }
     else
     {
-        state.prevPrice = newPrice;
-        state.prevAvgPrice = newPrice;
+        state.prevPrice = 0.0;
+        state.prevAvgPrice = 0.0;
     }
 
     state.currentPrice = newPrice;
@@ -173,6 +185,8 @@ void printPriceRow(int i, int commInner, int priceInner, int avgInner)
 
 void printTable()
 {
+    printf("\e[1;1H\e[2J");
+
     const char *commHeader = "Commodity";
     const char *priceHeader = "Price";
     const char *avgHeader = "AvgPrice";
@@ -223,22 +237,121 @@ void printTable()
     printf("+\n");
 }
 
+static int getCommodityIndex(const char *name)
+{
+    for (int i = 0; i < COMMODITIES_COUNT; ++i)
+    {
+        if (strcmp(commodityNames[i], name) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static volatile sig_atomic_t stopRequested = 0;
+static void onSignal(int) { stopRequested = 1; }
+
 int main(int argc, char *argv[])
 {
-    // if (argc != 2)
-    // {
-    //     printf("wrong number of arguments\n");
-    //     printf("Usage: %s <bufferSize>\n", argv[0]);
-    //     return 1;
-    // }
+    if (argc != 2)
+    {
+        printf("wrong number of arguments\n");
+        printf("Usage: %s <bufferSize>\n", argv[0]);
+        return 1;
+    }
 
-    // int bufferSize = stoi(argv[1]);
+    int bufferSize = stoi(argv[1]);
+    // int bufferSize = 40;
 
-    // Print the table header with placeholder values
-    printTable();
+    // SAME AS PRODUCER --------------------------------------------------
+    int shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0666); // read & write
+    size_t sharedMemorySize = sizeof(SharedMemory) + sizeof(Commodity) * bufferSize;
+    if (shm_fd == -1)
+    {
+        perror("shm_open");
+        return 1;
+    }
+    if (ftruncate(shm_fd, sharedMemorySize) == -1)
+    {
+        perror("ftruncate");
+        return 1;
+    }
+    void *mem = mmap(nullptr, sharedMemorySize, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    if (mem == MAP_FAILED)
+    {
+        perror("mmap");
+        return 1;
+    }
+    close(shm_fd);
 
-    // Main loop to read prices and update the table would go here
-    // For now, we just print the header and exit
+    SharedMemory *shared = (SharedMemory *)mem;
+    shared->N = bufferSize;
+    Commodity *buffer = (Commodity *)(shared + 1);
 
+    sem_t *mutex = sem_open(SEM_MUTEX_NAME, O_CREAT, 0666, 1);
+    sem_t *emptySlots = sem_open(SEM_EMPTY_NAME, O_CREAT, 0666, (unsigned int)bufferSize);
+    sem_t *fullSlots = sem_open(SEM_FULL_NAME, O_CREAT, 0666, 0);
+    if (mutex == SEM_FAILED || emptySlots == SEM_FAILED || fullSlots == SEM_FAILED)
+    {
+        perror("sem_open");
+        return 1;
+    }
+    //----------------------------------------------------------------------------
+
+    // Ctrl+C: leave the wait loop so we can clean up the shared objects
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = onSignal;
+    sigaction(SIGINT, &sa, nullptr);
+
+    printTable(); // all 0.00 until the first prices arrive
+
+    while (!stopRequested)
+    {
+        if (sem_wait(fullSlots) == -1)
+        {
+            perror("sem_wait");
+            break;
+        }
+
+        while (sem_wait(mutex) == -1)
+        {
+            if (stopRequested)
+            {
+                break;
+            }
+        }
+        if (stopRequested)
+        {
+            break;
+        }
+
+        // critical section: take one entry out
+        Commodity e = buffer[shared->out_index];
+        shared->out_index = (shared->out_index + 1) % shared->N;
+        // ----------------------------------------------
+
+        sem_post(mutex);
+        sem_post(emptySlots);
+
+        e.name[MAX_COMMODITY_NAME_LENGTH] = '\0';
+        int idx = getCommodityIndex(e.name);
+        if (idx >= 0)
+        {
+            updateCommodityPrice(idx, e.value);
+            printTable();
+        }
+    }
+
+    sem_close(mutex);
+    sem_close(emptySlots);
+    sem_close(fullSlots);
+    sem_unlink(SEM_MUTEX_NAME);
+    sem_unlink(SEM_EMPTY_NAME);
+    sem_unlink(SEM_FULL_NAME);
+    munmap(mem, sharedMemorySize);
+    shm_unlink(SHM_NAME);
+    printf("\nconsumer stopped & shared resources removed\n");
     return 0;
 }
