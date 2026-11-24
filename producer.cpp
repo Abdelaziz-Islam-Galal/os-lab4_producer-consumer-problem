@@ -34,6 +34,7 @@ Let the producer log what he does by writing to stderr. For instance, a producer
 #include <iostream>
 #include <chrono>
 #include <random>
+#include <unistd.h>
 
 using namespace std;
 
@@ -55,7 +56,7 @@ struct Commodity
 constexpr const char *priceLogFormat = "%s: generating a new value %.2f\n";
 constexpr const char *mutexLogFormat = "%s: trying to get mutex on shared buffer\n";
 constexpr const char *bufferLogFormat = "%s: placing %.2f on shared buffer\n";
-constexpr const char *sleepLogFormat = "%s: sleeping for %d ms\n";
+constexpr const char *sleepLogFormat = "%s: sleeping for %d s\n";
 
 timespec ts;
 tm tm_info;
@@ -79,26 +80,25 @@ void printTime()
     printf("[%02d/%02d/%04d %02d:%02d:%02d.%03d] ", month, day, year, hour, minute, second, millis);
 }
 
-int main(int argc, char *argv[])
+int main()
 {
-    if (argc != 6)
-    {
-        printf("wrong number of arguments\n");
-        printf("Usage: %s <name> <mean> <standardDeviation> <sleepInterval> <bufferSize>\n", argv[0]);
-        return 1;
-    }
+    // if (argc != 6)
+    // {
+    //     printf("wrong number of arguments\n");
+    //     printf("Usage: %s <name> <mean> <standardDeviation> <sleepInterval> <bufferSize>\n", argv[0]);
+    //     return 1;
+    // }
 
-    const char *name = argv[1];
-    double mean = stod(argv[2]);
-    double standardDeviation = stod(argv[3]);
-    int sleepInterval = stoi(argv[4]);
-    int bufferSize = stoi(argv[5]);
+    const char *name = "tester";
+    double mean = 1.0;
+    double standardDeviation = 2.0;
+    int sleepInterval = 1;
+    // int bufferSize = stoi(argv[5]);
 
     normal_distribution<double> valueGenerator(mean, standardDeviation);
     default_random_engine generator(chrono::system_clock::now().time_since_epoch().count()); // from example in the docs
 
-    time_t t = time(nullptr);
-    while (time(nullptr) - t < sleepInterval) // Run for the specified sleep interval
+    while (true) // Run for the specified sleep interval
     {
         double value = valueGenerator(generator);
         printTime();
@@ -114,6 +114,7 @@ int main(int argc, char *argv[])
 
         printTime();
         printf(sleepLogFormat, name, sleepInterval);
+        sleep(sleepInterval);
     }
 
     return 0;
