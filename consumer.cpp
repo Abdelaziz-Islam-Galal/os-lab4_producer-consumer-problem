@@ -131,20 +131,7 @@ void updateCommodityPrice(int commodityIndex, double newPrice)
     state.hasReading = true;
 }
 
-static int max_int(int a, int b)
-{
-    return (a > b) ? a : b;
-}
-
-static void print_chars(char ch, int count)
-{
-    for (int i = 0; i < count; ++i)
-    {
-        putchar(ch);
-    }
-}
-
-void printPriceRow(int i, int commInner, int priceInner, int avgInner)
+void printPriceRow(int i)
 {
     const char *priceArrow;
     const char *priceColour;
@@ -183,64 +170,28 @@ void printPriceRow(int i, int commInner, int priceInner, int avgInner)
         avgPriceColour = blueColour;
     }
 
-    printf("| %-*s |  %s%-*.*f%s%s|  %s%-*.*f%s%s|\n",
-           commInner - 2, commodityNames[i],
-           priceColour, priceInner - 3, 2, commodityStates[i].currentPrice, priceArrow, resetColour,
-           avgPriceColour, avgInner - 3, 2, commodityStates[i].avgPrice, avgPriceArrow, resetColour);
+    printf("| %-10s | %s%7.2f%s%s | %s%7.2f%s%s |\n",
+           commodityNames[i],
+           priceColour, commodityStates[i].currentPrice, priceArrow, resetColour,
+           avgPriceColour, commodityStates[i].avgPrice, avgPriceArrow, resetColour);
 }
 
 void printTable()
 {
     printf("\e[1;1H\e[2J");
 
-    const char *commHeader = "Currency";
-    const char *priceHeader = "Price";
-    const char *avgHeader = "AvgPrice";
+    const char *border = "+----------------------------------+";
 
-    int maxPriceLength = 0;
-    int maxAvgPriceLength = 0;
+    printf("%s\n", border);
+    printf("| %-10s | %-8s | %-8s |\n", "Commodity", "Price", "AvgPrice");
+    printf("%s\n", border);
+
     for (int i = 0; i < COMMODITIES_COUNT; i++)
     {
-        int priceDecimalCharachters = (int)commodityStates[i].currentPrice % 10;
-        int avgDecimalCharachters = (int)commodityStates[i].avgPrice % 10;
-        int priceLength = priceDecimalCharachters + 3; // +3 for the decimal point and two decimal places
-        int avgLength = avgDecimalCharachters + 3;     // +3 for the decimal point and two decimal places
-        maxPriceLength = max_int(maxPriceLength, priceLength);
-        maxAvgPriceLength = max_int(maxAvgPriceLength, avgLength);
+        printPriceRow(i);
     }
 
-    int commInner = MAX_COMMODITY_NAME_LENGTH + 2;                          // +2 for padding
-    int priceInner = max_int(maxPriceLength, (int)strlen(priceHeader)) + 4; // +4 for padding
-    int avgInner = max_int(maxAvgPriceLength, (int)strlen(avgHeader)) + 4;  // +4 for padding
-
-    int borderWidth = commInner + 1 + priceInner + 1 + avgInner; // counted them
-
-    // border line
-    putchar('+');
-    print_chars('-', borderWidth);
-    printf("+\n");
-
-    // headers
-    printf("| %-*s |  %-*s  |  %-*s  |\n",
-           commInner - 2, commHeader,
-           priceInner - 4, priceHeader,
-           avgInner - 4, avgHeader);
-
-    // border line
-    putchar('+');
-    print_chars('-', borderWidth);
-    printf("+\n");
-
-    // rows with placeholder 0.00 values if no readings yet
-    for (int i = 0; i < COMMODITIES_COUNT; i++)
-    {
-        printPriceRow(i, commInner, priceInner, avgInner);
-    }
-
-    // border line
-    putchar('+');
-    print_chars('-', borderWidth);
-    printf("+\n");
+    printf("%s\n", border);
 }
 
 static int getCommodityIndex(const char *name)
@@ -316,7 +267,7 @@ int main(int argc, char *argv[])
     }
     //----------------------------------------------------------------------------
 
-    // Ctrl+C: leave the wait loop so we can clean up the shared objects
+    // Ctrl+C
     signal(SIGINT, onSignal);
 
     printTable(); // all 0.00 until the first prices arrive
