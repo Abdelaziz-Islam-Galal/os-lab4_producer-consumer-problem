@@ -70,7 +70,7 @@ struct SharedMemory
 constexpr const char *priceLogFormat = "%s: generating a new value %.2f\n";
 constexpr const char *mutexLogFormat = "%s: trying to get mutex on shared buffer\n";
 constexpr const char *bufferLogFormat = "%s: placing %.2f on shared buffer\n";
-constexpr const char *sleepLogFormat = "%s: sleeping for %d s\n";
+constexpr const char *sleepLogFormat = "%s: sleeping for %d ms\n";
 
 timespec ts;
 tm tm_info;
@@ -91,7 +91,7 @@ void printTime()
     int second = tm_info.tm_sec;
     int millis = (int)(ts.tv_nsec / 1000000L); // nanoseconds to milliseconds
 
-    printf("[%02d/%02d/%04d %02d:%02d:%02d.%03d] ", month, day, year, hour, minute, second, millis);
+    fprintf(stderr, "[%02d/%02d/%04d %02d:%02d:%02d.%03d] ", month, day, year, hour, minute, second, millis);
 }
 
 int main(int argc, char *argv[])
@@ -157,7 +157,7 @@ int main(int argc, char *argv[])
     {
         double value = valueGenerator(generator);
         printTime();
-        printf(priceLogFormat, name, value);
+        fprintf(stderr, priceLogFormat, name, value);
 
         // wait for a free slot first, so we never hold the mutex while blocked on a full buffer
         sem_wait(emptySlots);
@@ -176,14 +176,14 @@ int main(int argc, char *argv[])
         // ---------------------------
 
         printTime();
-        printf(bufferLogFormat, name, value);
+        fprintf(stderr, bufferLogFormat, name, value);
 
         sem_post(mutex);
         sem_post(fullSlots);
 
         printTime();
-        printf(sleepLogFormat, name, sleepInterval);
-        sleep(sleepInterval);
+        fprintf(stderr, sleepLogFormat, name, sleepInterval);
+        usleep(sleepInterval * 1000); // sleepInterval is in milliseconds, usleep takes microseconds
     }
 
     return 0;

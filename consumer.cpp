@@ -32,6 +32,12 @@ constexpr const char *SEM_MUTEX_NAME = "/LAB4_MUTEX"; // protects the buffer + i
 constexpr const char *SEM_EMPTY_NAME = "/LAB4_EMPTY"; // counts free slots (initial = N)
 constexpr const char *SEM_FULL_NAME = "/LAB4_FULL";   // counts filled slots (initial = 0)
 
+sem_t *mutex;
+sem_t *emptySlots;
+sem_t *fullSlots;
+void *mem;
+size_t sharedMemorySize;
+
 struct Commodity
 {
     char name[MAX_COMMODITY_NAME_LENGTH + 1]; // +1 for null terminator
@@ -187,7 +193,7 @@ void printTable()
 {
     printf("\e[1;1H\e[2J");
 
-    const char *commHeader = "Commodity";
+    const char *commHeader = "Currency";
     const char *priceHeader = "Price";
     const char *avgHeader = "AvgPrice";
 
@@ -249,8 +255,19 @@ static int getCommodityIndex(const char *name)
     return -1;
 }
 
-static volatile sig_atomic_t stopRequested = 0;
-static void onSignal(int) { stopRequested = 1; }
+static void onSignal(int)
+{
+    sem_close(mutex);
+    sem_close(emptySlots);
+    sem_close(fullSlots);
+    sem_unlink(SEM_MUTEX_NAME);
+    sem_unlink(SEM_EMPTY_NAME);
+    sem_unlink(SEM_FULL_NAME);
+    munmap(mem, sharedMemorySize);
+    shm_unlink(SHM_NAME);
+    printf("\nconsumer stopped & shared resources removed\n");
+    exit(0);
+}
 
 int main(int argc, char *argv[])
 {
@@ -266,7 +283,7 @@ int main(int argc, char *argv[])
 
     // SAME AS PRODUCER --------------------------------------------------
     int shm_fd = shm_open(SHM_NAME, O_CREAT | O_RDWR, 0666); // read & write
-    size_t sharedMemorySize = sizeof(SharedMemory) + sizeof(Commodity) * bufferSize;
+    sharedMemorySize = sizeof(SharedMemory) + sizeof(Commodity) * bufferSize;
     if (shm_fd == -1)
     {
         perror("shm_open");
@@ -277,7 +294,7 @@ int main(int argc, char *argv[])
         perror("ftruncate");
         return 1;
     }
-    void *mem = mmap(nullptr, sharedMemorySize, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
+    mem = mmap(nullptr, sharedMemorySize, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd, 0);
     if (mem == MAP_FAILED)
     {
         perror("mmap");
@@ -289,9 +306,9 @@ int main(int argc, char *argv[])
     shared->N = bufferSize;
     Commodity *buffer = (Commodity *)(shared + 1);
 
-    sem_t *mutex = sem_open(SEM_MUTEX_NAME, O_CREAT, 0666, 1);
-    sem_t *emptySlots = sem_open(SEM_EMPTY_NAME, O_CREAT, 0666, (unsigned int)bufferSize);
-    sem_t *fullSlots = sem_open(SEM_FULL_NAME, O_CREAT, 0666, 0);
+    mutex = sem_open(SEM_MUTEX_NAME, O_CREAT, 0666, 1);
+    emptySlots = sem_open(SEM_EMPTY_NAME, O_CREAT, 0666, (unsigned int)bufferSize);
+    fullSlots = sem_open(SEM_FULL_NAME, O_CREAT, 0666, 0);
     if (mutex == SEM_FAILED || emptySlots == SEM_FAILED || fullSlots == SEM_FAILED)
     {
         perror("sem_open");
@@ -300,37 +317,17 @@ int main(int argc, char *argv[])
     //----------------------------------------------------------------------------
 
     // Ctrl+C: leave the wait loop so we can clean up the shared objects
-    struct sigaction sa;
-    memset(&sa, 0, sizeof(sa));
-    sa.sa_handler = onSignal;
-    sigaction(SIGINT, &sa, nullptr);
+    signal(SIGINT, onSignal);
 
     printTable(); // all 0.00 until the first prices arrive
 
-    while (!stopRequested)
+    while (true)
     {
-        if (sem_wait(fullSlots) == -1)
-        {
-            perror("sem_wait");
-            break;
-        }
+        sem_wait(fullSlots);
+        sem_wait(mutex);
 
-        while (sem_wait(mutex) == -1)
-        {
-            if (stopRequested)
-            {
-                break;
-            }
-        }
-        if (stopRequested)
-        {
-            break;
-        }
-
-        // critical section: take one entry out
         Commodity e = buffer[shared->out_index];
         shared->out_index = (shared->out_index + 1) % shared->N;
-        // ----------------------------------------------
 
         sem_post(mutex);
         sem_post(emptySlots);
@@ -343,15 +340,4 @@ int main(int argc, char *argv[])
             printTable();
         }
     }
-
-    sem_close(mutex);
-    sem_close(emptySlots);
-    sem_close(fullSlots);
-    sem_unlink(SEM_MUTEX_NAME);
-    sem_unlink(SEM_EMPTY_NAME);
-    sem_unlink(SEM_FULL_NAME);
-    munmap(mem, sharedMemorySize);
-    shm_unlink(SHM_NAME);
-    printf("\nconsumer stopped & shared resources removed\n");
-    return 0;
 }
